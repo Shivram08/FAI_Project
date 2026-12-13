@@ -128,7 +128,7 @@ def optimize_threshold(y_true, y_proba):
 
     return float(thresholds[best_idx]), float(scores[best_idx])
 
-def cross_validate_model(model_factory, X, y):
+def cross_validate_model(model_factory, X, y, selector_factory=None):
     cv = get_cv()
 
     fold_results = []
@@ -149,6 +149,14 @@ def cross_validate_model(model_factory, X, y):
 
         X_train_processed = preprocessor.fit_transform(X_train)
         X_val_processed = preprocessor.transform(X_val)
+        if selector_factory is not None:
+            selector = selector_factory()
+
+            X_train_processed = selector.fit_transform(
+                X_train_processed, y_train
+            )
+
+            X_val_processed = selector.transform(X_val_processed)
 
         model = model_factory()
         model.fit(X_train_processed, y_train)
