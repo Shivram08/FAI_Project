@@ -2,6 +2,7 @@
 CS5100-Project.code-workspace
 autograder/Phase 1 tasks.docx
 .vscode
+/docs/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -216,3 +217,5 @@ notebooks/
 results/
 __pycache__/
 .ipynb_checkpoints/
+
+phase2_report_and_commit_notes.md

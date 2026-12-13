@@ -1,5 +1,3 @@
-"""Out-of-fold stacking and voting experiments on the development set."""
-
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
@@ -76,7 +74,6 @@ def stacking_predict(X_train, y_train, X_val, base_models=None,
 
 
 def optimize_weights(predictions, y):
-    """Search the 66 three-model weight combinations using inner OOF AUC."""
     best_score, best_weights = -np.inf, None
     for i in range(11):
         for j in range(11 - i):

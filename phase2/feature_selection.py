@@ -132,6 +132,19 @@ def l1_selector(k):
 
 
 if __name__ == "__main__":
+
+    run_feature_selection(
+        "Mutual Information",
+        mutual_information_selector,
+        "mutual_information"
+    )
+
+    run_feature_selection(
+        "Recursive Feature Elimination",
+        rfe_selector,
+        "rfe"
+    )
+
     run_feature_selection(
         "L1 Regularization",
         l1_selector,

@@ -1,5 +1,3 @@
-"""Compare static, incremental and cumulative-retraining SGD classifiers."""
-
 from copy import deepcopy
 from time import perf_counter
 
