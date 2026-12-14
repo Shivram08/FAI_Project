@@ -4,9 +4,15 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
 from phase2.common import (
-    RANDOM_STATE, load_full_dataset, split_data, get_cv,
-    build_preprocessor, cross_validate_model, compute_metrics,
-    optimize_threshold, save_results,
+    RANDOM_STATE,
+    load_full_dataset,
+    split_data,
+    get_cv,
+    build_preprocessor,
+    cross_validate_model,
+    compute_metrics,
+    summarize_folds,
+    save_results,
 )
 from phase2.baselines import get_baseline_models
 from phase2.neural_network import MLPClassifier
@@ -21,8 +27,7 @@ def get_base_predictions(X_train, y_train, X_val, base_models=None, selectors=No
     selectors = {} if selectors is None else selectors
     factories = get_baseline_models()
     factories["Neural Network"] = lambda: MLPClassifier(
-        hidden_layers=(32, 16), epochs=20, class_weight=True,
-        dropout=0.2, weight_decay=0.001,
+        hidden_layers=(32, 16), epochs=20, class_weight=True, dropout=0.2, weight_decay=0.001
     )
 
     meta_train = np.zeros((len(X_train), len(base_models)))
@@ -37,9 +42,7 @@ def get_base_predictions(X_train, y_train, X_val, base_models=None, selectors=No
         selector_factory = selectors.get(name)
 
         # Inner CV fits preprocessing and feature selection on each inner fold.
-        _, oof = cross_validate_model(
-            factory, X_train, y_train, selector_factory=selector_factory,
-        )
+        _, oof = cross_validate_model(factory, X_train, y_train, selector_factory=selector_factory)
         meta_train[:, i] = oof
 
         # Fit a fresh selector and base model on the complete outer training fold.
@@ -57,19 +60,14 @@ def get_base_predictions(X_train, y_train, X_val, base_models=None, selectors=No
 
 
 def fit_meta_predict(meta_train, y_train, meta_val, class_weight=None):
-    model = LogisticRegression(
-        max_iter=1000, random_state=RANDOM_STATE, class_weight=class_weight,
-    )
+    model = LogisticRegression(max_iter=1000, random_state=RANDOM_STATE, class_weight=class_weight)
     model.fit(meta_train, y_train)
     return model.predict_proba(meta_val)[:, 1]
 
 
-def stacking_predict(X_train, y_train, X_val, base_models=None,
-                     class_weight=None, selectors=None):
+def stacking_predict(X_train, y_train, X_val, base_models=None, class_weight=None, selectors=None):
     """Predict with one fitted stack; also usable for final held-out evaluation."""
-    meta_train, meta_val = get_base_predictions(
-        X_train, y_train, X_val, base_models, selectors,
-    )
+    meta_train, meta_val = get_base_predictions(X_train, y_train, X_val, base_models, selectors)
     return fit_meta_predict(meta_train, y_train, meta_val, class_weight)
 
 
@@ -95,9 +93,7 @@ def experiment_groups():
         "Random Forest": lambda: mutual_information_selector(42),
         "Gradient Boosting": lambda: rfe_selector(42),
     }
-    selectors_nn = {
-        **selectors_42, "Neural Network": lambda: rfe_selector(42),
-    }
+    selectors_nn = {**selectors_42, "Neural Network": lambda: rfe_selector(42)}
     # Each tuple: base models, selectors, {experiment: class weight}, voting flag.
     return [
         (BASE_MODELS, {}, {"stacking": None, "stacking_balanced": "balanced"}, True),
@@ -115,20 +111,18 @@ def run_experiments():
 
     for base_models, selectors, stacks, voting in experiment_groups():
         print("\nExperiments:", ", ".join(stacks))
-        for fold, (train_idx, val_idx) in enumerate(
-            get_cv().split(X_dev, y_dev), start=1,
-        ):
+        for fold, (train_idx, val_idx) in enumerate(get_cv().split(X_dev, y_dev), start=1):
             print(f"Fold {fold}")
             X_train, y_train = X_dev.iloc[train_idx], y_dev.iloc[train_idx]
             X_val, y_val = X_dev.iloc[val_idx], y_dev.iloc[val_idx]
             meta_train, meta_val = get_base_predictions(
-                X_train, y_train, X_val, base_models, selectors,
+                X_train, y_train, X_val, base_models, selectors
             )
 
-            predictions = {
-                name: fit_meta_predict(meta_train, y_train, meta_val, weight)
-                for name, weight in stacks.items()
-            }
+            predictions = {}
+            for name, weight in stacks.items():
+                predictions[name] = fit_meta_predict(meta_train, y_train, meta_val, weight)
+
             if voting:
                 weights = optimize_weights(meta_train, y_train)
                 print("RF, GB, LR weights:", weights)
@@ -139,29 +133,21 @@ def run_experiments():
                 if name not in oof:
                     oof[name] = np.zeros(len(y_dev))
                 oof[name][val_idx] = probabilities
-                rows.append({"Model": name, "Fold": fold,
-                             **compute_metrics(y_val, probabilities)})
+                rows.append({"Model": name, "Fold": fold, **compute_metrics(y_val, probabilities)})
 
     folds = pd.DataFrame(rows)
     summary = []
     for name, subset in folds.groupby("Model", sort=False):
-        # Descriptive development estimate, not independent threshold evaluation.
-        threshold, _ = optimize_threshold(y_dev, oof[name])
-        tuned = compute_metrics(y_dev, oof[name], threshold)
-        summary.append({
-            "Model": name, "F1": subset["F1"].mean(),
-            "F1_Std": subset["F1"].std(), "ROC_AUC": subset["ROC_AUC"].mean(),
-            "Precision": subset["Precision"].mean(), "Recall": subset["Recall"].mean(),
-            "Optimized_Threshold": threshold, "Optimized_F1": tuned["F1"],
-            "Optimized_Precision": tuned["Precision"], "Optimized_Recall": tuned["Recall"],
-        })
+        scores = summarize_folds(subset, y_dev, oof[name])
+        summary.append({"Model": name, **scores})
 
     summary = pd.DataFrame(summary)
     save_results(folds, "ensemble_fold_results.csv")
     save_results(summary, "ensemble_results.csv")
-    save_results(pd.DataFrame({
-        "Student_Index": X_dev.index, "at_risk": y_dev.to_numpy(), **oof,
-    }), "ensemble_oof_predictions.csv")
+    save_results(
+        pd.DataFrame({"Student_Index": X_dev.index, "at_risk": y_dev.to_numpy(), **oof}),
+        "ensemble_oof_predictions.csv",
+    )
     print("\n--- Ensemble Results ---")
     print(summary.round(4).to_string(index=False))
 

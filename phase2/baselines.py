@@ -13,31 +13,21 @@ from phase2.common import (
     cross_validate_model,
     compute_metrics,
     optimize_threshold,
-    save_results
+    save_results,
 )
 
 
 def get_baseline_models():
+    # Each fold needs a new, unfitted model.
     return {
-        "Dummy": lambda: DummyClassifier(
-            strategy="most_frequent"
-        ),
-
-        "Logistic Regression": lambda: LogisticRegression(
-            max_iter=1000,
-            random_state=RANDOM_STATE
-        ),
-
+        "Dummy": lambda: DummyClassifier(strategy="most_frequent"),
+        "Logistic Regression": lambda: LogisticRegression(max_iter=1000, random_state=RANDOM_STATE),
         "Random Forest": lambda: RandomForest(
-            n_estimators=50,
-            max_depth=5,
-            random_state=RANDOM_STATE
+            n_estimators=50, max_depth=5, random_state=RANDOM_STATE
         ),
-
-        "Gradient Boosting": lambda: GradientBoostingClassifier(
-            random_state=RANDOM_STATE
-        )
+        "Gradient Boosting": lambda: GradientBoostingClassifier(random_state=RANDOM_STATE),
     }
+
 
 def run_baselines():
     X, y = load_full_dataset()
@@ -47,50 +37,40 @@ def run_baselines():
     summary_results = []
     tuned_results = []
 
-    oof_results = pd.DataFrame({
-        "Student_Index": X_dev.index,
-        "at_risk": y_dev.to_numpy()
-    })
+    oof_results = pd.DataFrame({"Student_Index": X_dev.index, "at_risk": y_dev.to_numpy()})
 
     for name, factory in get_baseline_models().items():
         print(f"\nEvaluating {name}...")
 
-        folds, oof = cross_validate_model(
-            factory, X_dev, y_dev
-        )
+        folds, oof = cross_validate_model(factory, X_dev, y_dev)
 
         folds.insert(0, "Model", name)
         all_fold_results.append(folds)
 
         oof_results[name] = oof
 
-        summary_results.append({
-            "Model": name,
-            "F1": folds["F1"].mean(),
-            "F1_Std": folds["F1"].std(),
-            "ROC_AUC": folds["ROC_AUC"].mean(),
-            "ROC_AUC_Std": folds["ROC_AUC"].std(),
-            "Precision": folds["Precision"].mean(),
-            "Recall": folds["Recall"].mean(),
-            "Accuracy": folds["Accuracy"].mean(),
-            "Average_Precision": folds["Average_Precision"].mean(),
-            "Training_Time": folds["Training_Time"].mean(),
-            "Inference_Time": folds["Inference_Time"].mean()
-        })
+        summary_results.append(
+            {
+                "Model": name,
+                "F1": folds["F1"].mean(),
+                "F1_Std": folds["F1"].std(),
+                "ROC_AUC": folds["ROC_AUC"].mean(),
+                "ROC_AUC_Std": folds["ROC_AUC"].std(),
+                "Precision": folds["Precision"].mean(),
+                "Recall": folds["Recall"].mean(),
+                "Accuracy": folds["Accuracy"].mean(),
+                "Average_Precision": folds["Average_Precision"].mean(),
+                "Training_Time": folds["Training_Time"].mean(),
+                "Inference_Time": folds["Inference_Time"].mean(),
+            }
+        )
 
         threshold, _ = optimize_threshold(y_dev, oof)
 
-        for label, value in [
-            ("Default", 0.5),
-            ("Optimized", threshold)
-        ]:
+        for label, value in [("Default", 0.5), ("Optimized", threshold)]:
             metrics = compute_metrics(y_dev, oof, value)
 
-            tuned_results.append({
-                "Model": name,
-                "Configuration": label,
-                **metrics
-            })
+            tuned_results.append({"Model": name, "Configuration": label, **metrics})
 
     fold_df = pd.concat(all_fold_results, ignore_index=True)
     summary_df = pd.DataFrame(summary_results)

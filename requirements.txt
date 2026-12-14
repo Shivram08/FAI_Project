@@ -1,5 +1,6 @@
 pandas>=1.5
 numpy>=1.23
-scikit-learn>=1.2
+# Phase 2 uses the 1.8 L1 API and checks scores from this version.
+scikit-learn==1.8.0
 pytest>=7.0
 torch==2.10.0+cu128

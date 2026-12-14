@@ -5,8 +5,14 @@ import pandas as pd
 from sklearn.metrics import confusion_matrix
 
 from phase2.common import (
-    RESULTS_DIR, load_full_dataset, split_data, build_preprocessor,
-    cross_validate_model, optimize_threshold, compute_metrics, save_results,
+    RESULTS_DIR,
+    load_full_dataset,
+    split_data,
+    build_preprocessor,
+    cross_validate_model,
+    optimize_threshold,
+    compute_metrics,
+    save_results,
 )
 from phase2.baselines import get_baseline_models
 from phase2.feature_selection import mutual_information_selector, rfe_selector
@@ -21,8 +27,7 @@ def model_specs():
 
     def mlp():
         return MLPClassifier(
-            hidden_layers=(32, 16), epochs=20, class_weight=True,
-            dropout=0.2, weight_decay=0.001,
+            hidden_layers=(32, 16), epochs=20, class_weight=True, dropout=0.2, weight_decay=0.001
         )
 
     # Model name, factory, selector factory, previously reported tuned OOF F1.
@@ -51,21 +56,26 @@ def freeze_thresholds(X_dev, y_dev, specs):
     rows = []
 
     def record(name, probabilities, expected):
-        threshold, _ = optimize_threshold(y_dev, probabilities)
-        score = compute_metrics(y_dev, probabilities, threshold)["F1"]
-        rows.append({"Model": name, "Tuned_Threshold": threshold,
-                     "Development_OOF_F1": score, "Previous_OOF_F1": expected})
+        threshold, score = optimize_threshold(y_dev, probabilities)
+        rows.append(
+            {
+                "Model": name,
+                "Tuned_Threshold": threshold,
+                "Development_OOF_F1": score,
+                "Previous_OOF_F1": expected,
+            }
+        )
         print(f"{name}: threshold={threshold:.2f}, OOF F1={score:.4f}")
         # Reported scores were rounded to four decimals. Stop before test scoring
         # if development results cannot be reproduced to this tolerance.
         if abs(score - expected) > 0.00015:
-            raise ValueError(f"Development F1 mismatch for {name}: "
-                             f"expected {expected:.4f}, observed {score:.4f}")
+            raise ValueError(
+                f"Development F1 mismatch for {name}: "
+                f"expected {expected:.4f}, observed {score:.4f}"
+            )
 
     for name, factory, selector, expected in specs:
-        _, oof = cross_validate_model(
-            factory, X_dev, y_dev, selector_factory=selector,
-        )
+        _, oof = cross_validate_model(factory, X_dev, y_dev, selector_factory=selector)
         record(name, oof, expected)
 
     ensemble_oof = pd.read_csv(RESULTS_DIR / "ensemble_oof_predictions.csv")
@@ -86,7 +96,7 @@ def fit_predict_models(X_dev, y_dev, X_test, specs):
     """Train on all development rows; return probabilities without test labels."""
     preprocessor = build_preprocessor(X_dev)
     X_train = preprocessor.fit_transform(X_dev)
-    X_val = preprocessor.transform(X_test)
+    X_test_processed = preprocessor.transform(X_test)
 
     majority_class = int(y_dev.value_counts().idxmax())
     predictions = {
@@ -95,19 +105,19 @@ def fit_predict_models(X_dev, y_dev, X_test, specs):
     }
 
     for name, factory, selector_factory, _ in specs:
-        X_tr, X_va = X_train, X_val
+        train_features, test_features = X_train, X_test_processed
         if selector_factory is not None:
             selector = selector_factory()
-            X_tr = selector.fit_transform(X_tr, y_dev)
-            X_va = selector.transform(X_va)
+            train_features = selector.fit_transform(X_train, y_dev)
+            test_features = selector.transform(X_test_processed)
         model = factory()
-        model.fit(X_tr, y_dev)
-        predictions[name] = model.predict_proba(X_va)[:, 1]
+        model.fit(train_features, y_dev)
+        predictions[name] = model.predict_proba(test_features)[:, 1]
 
     # Reuse base predictions for balanced stacking and soft voting.
     meta_train, meta_test = get_base_predictions(X_dev, y_dev, X_test)
     predictions["Balanced Stacking"] = fit_meta_predict(
-        meta_train, y_dev, meta_test, class_weight="balanced",
+        meta_train, y_dev, meta_test, class_weight="balanced"
     )
     predictions["Soft Voting"] = meta_test.mean(axis=1)
 
@@ -115,11 +125,9 @@ def fit_predict_models(X_dev, y_dev, X_test, specs):
         "Random Forest": lambda: mutual_information_selector(42),
         "Gradient Boosting": lambda: rfe_selector(42),
     }
-    meta_train, meta_test = get_base_predictions(
-        X_dev, y_dev, X_test, selectors=selectors,
-    )
+    meta_train, meta_test = get_base_predictions(X_dev, y_dev, X_test, selectors=selectors)
     predictions["Balanced Stacking FS-42"] = fit_meta_predict(
-        meta_train, y_dev, meta_test, class_weight="balanced",
+        meta_train, y_dev, meta_test, class_weight="balanced"
     )
     return predictions
 
@@ -146,23 +154,43 @@ def run_final_evaluation():
         for policy, threshold in policies:
             predicted = (probabilities >= threshold).astype(int)
             tn, fp, fn, tp = confusion_matrix(y_test, predicted, labels=[0, 1]).ravel()
-            rows.append({"Model": name, "Policy": policy,
-                         **compute_metrics(y_test, probabilities, threshold),
-                         "TN": tn, "FP": fp, "FN": fn, "TP": tp})
+            rows.append(
+                {
+                    "Model": name,
+                    "Policy": policy,
+                    **compute_metrics(y_test, probabilities, threshold),
+                    "TN": tn,
+                    "FP": fp,
+                    "FN": fn,
+                    "TP": tp,
+                }
+            )
 
     results = pd.DataFrame(rows)
     save_results(results, "final_test_results.csv")
-    save_results(pd.DataFrame({"Student_Index": X_test.index,
-                               "at_risk": np.asarray(y_test), **predictions}),
-                 "final_test_predictions.csv")
+    save_results(
+        pd.DataFrame({"Student_Index": X_test.index, "at_risk": np.asarray(y_test), **predictions}),
+        "final_test_predictions.csv",
+    )
 
     print(f"\nTest records: {len(y_test)}; at risk: {int(y_test.sum())}")
-    columns = ["Model", "Threshold", "F1", "ROC_AUC", "Precision", "Recall",
-               "Accuracy", "Average_Precision", "TN", "FP", "FN", "TP"]
+    columns = [
+        "Model",
+        "Threshold",
+        "F1",
+        "ROC_AUC",
+        "Precision",
+        "Recall",
+        "Accuracy",
+        "Average_Precision",
+        "TN",
+        "FP",
+        "FN",
+        "TP",
+    ]
     for policy in ["Default", "Tuned"]:
         print(f"\n--- Final test results: {policy} threshold ---")
-        print(results.loc[results["Policy"] == policy, columns]
-              .round(4).to_string(index=False))
+        print(results.loc[results["Policy"] == policy, columns].round(4).to_string(index=False))
 
 
 if __name__ == "__main__":
