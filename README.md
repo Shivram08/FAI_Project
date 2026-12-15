@@ -72,6 +72,7 @@ It reads the generated CSVs without refitting any models.
 
 ```powershell
 & $python -m phase2.check_counts
+& $python -m phase2.report_analysis
 ```
 
 This prints the paired fold differences, model overlaps and stream comparisons.
@@ -79,6 +80,25 @@ It also reconstructs the confusion counts for all 26 decision rules from the
 individual test predictions. For example, the forest with 42 mutual information
 features at 0.15 should flag 20 failures and 18 passing students. To check a
 different run, pass its metrics directory as the final argument.
+
+The second command reads the project results and repeats the selector fits on
+the original five training folds. It checks missing values, earlier grades
+among students with a final zero, 25–25 forest votes, paired feature retention,
+nonzero L1 weights and the exact expected Jaccard overlap of independent sets.
+
+For the exploratory 30-slot comparison, the script ranks each fitted model's
+test scores in descending order. It generates one uniform tie-break number
+per student in prediction-file order with NumPy's default generator and seed
+42. The same numbers resolve ties for every model. It also prints the minimum,
+maximum and expected detections under uniform tie-breaking at the boundary.
+The two constant controls provide no ranking. These comparisons leave the
+original cutoffs, 26 policies and 35 experiment CSVs unchanged.
+
+Table 8 uses mean update times from the December 13, 2026 post-refactor
+Windows run, recorded in the `Update_Time` field of
+`online_robustness_summary.csv` in seconds per stream. For the workload,
+multiply `Training_Samples` by each policy's passes per update and sum over
+all five batches, excluding initialization and including the last update.
 
 In the Windows rerun, `final_thresholds.csv` and `final_test_results.csv`
 matched the saved files exactly. Individual probabilities in
@@ -118,8 +138,8 @@ second run's `results/verification/` directory receives `tables.csv`,
 
 | Figures | Data and interpretation |
 | --- | --- |
-| 01–02 | Grades and Pearson correlations from the 316 development students only. The heatmap uses the column names defined in `datasets/student.txt`. |
+| 01–02 | Grades and Pearson correlations from the 316 development students. The heatmap focuses on six predictors discussed in the paper. |
 | 03–07 | Baselines, feature selection and neural networks. F1, precision and recall use a 0.50 cutoff. Error bars show one sample standard deviation across five folds. Stability is the mean Jaccard overlap across pairs of selected feature sets. |
 | 08–09 | Three-model stacking workflow and mean validation scores for standalone models and ensembles. |
-| 10–11 | Online learning across ten simulated streams. The workload counts training rows times passes per update, excluding initialization and including the last update. |
-| 12 | Held-out F1 at 0.50 and at development-selected cutoffs, with correct and false warning counts for four example policies. |
+| 10–11 | Paired differences across ten simulated streams and batch scores for seed 42 alongside the mean trajectory. Figure 11 replaces the old efficiency plot, now covered by Table 8. |
+| 12 | Held-out F1 and warning counts. The dashed lines mark the flag-everyone F1 and a hypothetical capacity of 30 reviews. |
