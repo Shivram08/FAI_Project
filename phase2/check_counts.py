@@ -108,6 +108,8 @@ def check_test(folder):
             if count != int(row[metric]):
                 raise ValueError(f"{name} ({row['Policy']}): {metric} is {count}, CSV says {row[metric]}.")
     print("Table 9. Checked all 26 policies against 79 predictions each.")
+    stack = "Balanced Stacking"
+    overlap(test, flags(test, stack), flags(test, stack, cutoffs[stack]), "Stack at 0.50 / tuned")
     a, b = "RF + RFE-14", "RF + MI-42"
     overlap(test, flags(test, a, cutoffs[a]), flags(test, b, cutoffs[b]), "Table 10. RFE / MI")
 

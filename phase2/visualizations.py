@@ -10,9 +10,22 @@ from phase2.common import DATA_PATH, FIGURES_DIR, RESULTS_DIR, load_full_dataset
 from phase2.online_learning import INITIAL_EPOCHS, UPDATE_EPOCHS
 
 
-TEAL, BLUE, ORANGE, PURPLE = "#00756F", "#3366A4", "#C35B19", "#855597"
-INK = "#173650"
-METRICS = {"F1": TEAL, "Precision": BLUE, "Recall": ORANGE, "ROC-AUC": PURPLE}
+NAVY = "#233F59"
+SLATE = "#657F96"
+GRAY = "#A4ACB4"
+LIGHT = "#D4DCE2"
+INK = "#1A1A1A"
+METRICS = {"F1": NAVY, "Precision": GRAY, "Recall": SLATE, "ROC-AUC": LIGHT}
+HATCHES = {"F1": "", "Precision": "///", "Recall": "", "ROC-AUC": ".."}
+PLOT_STYLE = {
+    "figure.constrained_layout.use": True, "font.size": 11, "axes.titlesize": 12,
+    "axes.titleweight": "bold", "axes.titlecolor": INK, "axes.labelsize": 11,
+    "xtick.labelsize": 10, "ytick.labelsize": 10, "legend.fontsize": 10,
+    "axes.spines.top": False, "axes.spines.right": False, "axes.grid.axis": "x",
+    "axes.linewidth": 0.7, "grid.color": "#DDDDDD", "grid.linewidth": 0.6,
+    "legend.frameon": False, "hatch.linewidth": 0.45,
+    "pdf.fonttype": 42, "axes.axisbelow": True,
+}
 
 
 def read_results(name):
@@ -38,10 +51,11 @@ def compare_scores(ax, scores, errors=None):
         offset = (i - (len(scores.columns) - 1) / 2) * height
         bars = ax.barh(
             y + offset, scores[metric], height * 0.91, color=METRICS[metric], label=metric,
+            hatch=HATCHES[metric], edgecolor=NAVY, linewidth=0.45,
             xerr=None if errors is None else errors[metric], ecolor=INK, capsize=2,
         )
         if errors is None:
-            ax.bar_label(bars, fmt="%.3f", padding=3, fontsize=8)
+            ax.bar_label(bars, fmt="%.3f", padding=3, fontsize=9.5)
     ax.set_yticks(y, scores.index)
     ax.invert_yaxis()
     ax.set_xlim(0, 1)
@@ -54,12 +68,12 @@ def plot_data_distribution(y):
     grades = pd.read_csv(DATA_PATH, sep=";").loc[y.index, "G3"]
     counts = y.value_counts().reindex([1, 0])
     fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3), width_ratios=[1, 2])
-    bars = left.bar(["At risk", "Passing"], counts, color=[ORANGE, TEAL], width=0.63)
+    bars = left.bar(["At risk", "Passing"], counts, color=[NAVY, GRAY], width=0.63)
     left.bar_label(bars, labels=[f"{n} ({n/len(y):.1%})" for n in counts], padding=3)
     left.set(ylim=(0, counts.max() * 1.2), ylabel="Students", title="Development set")
     marks = np.arange(21)
     frequency = grades.value_counts().reindex(marks, fill_value=0)
-    right.bar(marks, frequency, color=np.where(marks < 10, ORANGE, TEAL))
+    right.bar(marks, frequency, color=np.where(marks < 10, NAVY, GRAY))
     right.axvline(9.5, color=INK, ls="--", lw=1.2)
     right.set(xticks=marks[::2], xlabel="Final grade (G3)", title="Passing grade ≥ 10")
     for ax in (left, right):
@@ -82,14 +96,15 @@ def plot_feature_correlations(X, y):
     fig, (left, right) = plt.subplots(1, 2, figsize=(9, 4.7), width_ratios=[1.25, 1])
     sns.heatmap(
         corr, mask=np.triu(np.ones_like(corr, dtype=bool)), ax=left, square=True,
-        cmap="vlag_r", vmin=-0.7, vmax=0.7, center=0, linewidths=0.4,
+        cmap="Blues", vmin=-0.7, vmax=0.7, linewidths=0.4,
         cbar_kws={"orientation": "horizontal", "shrink": 0.72, "pad": 0.04},
     )
     left.grid(False)
     left.set_title("Between predictors")
-    left.tick_params(labelsize=8)
-    bars = right.barh(risk.index, risk, color=np.where(risk >= 0, BLUE, ORANGE))
-    right.bar_label(bars, fmt="%+.2f", padding=3, fontsize=8)
+    left.tick_params(labelsize=10.5, pad=2)
+    left.tick_params(axis="x", labelrotation=90)
+    bars = right.barh(risk.index, risk, color=np.where(risk >= 0, NAVY, GRAY))
+    right.bar_label(bars, fmt="%+.2f", padding=3, fontsize=9.5)
     right.axvline(0, color=INK, lw=0.9)
     right.set(title="With at-risk status", xlabel="Pearson correlation", xlim=(-0.27, 0.50))
     save(fig, "02_feature_correlations")
@@ -114,9 +129,11 @@ def plot_feature_selection():
         axes[0, col].set_title(model)
         for row, metric in enumerate(["F1", "ROC_AUC"]):
             ax = axes[row, col]
-            for method, color, marker in [("MI", TEAL, "o"), ("RFE", ORANGE, "s"), ("L1", BLUE, "^")]:
+            for method, color, marker, style in [
+                ("MI", NAVY, "o", "-"), ("RFE", SLATE, "s", "-."), ("L1", INK, "^", ":")
+            ]:
                 series = subset[subset["Method"] == method].sort_values("Features")
-                ax.plot(series["Features"], series[metric], marker=marker, color=color, label=method)
+                ax.plot(series["Features"], series[metric], marker=marker, ls=style, color=color, label=method)
             ax.axhline(baseline.loc[model, metric], ls="--", lw=1.3, color=INK, label="All 56")
             ax.set(xticks=[14, 28, 42], ylabel="Mean " + metric.replace("_", "-"))
             ax.grid(False, axis="x")
@@ -132,8 +149,10 @@ def plot_feature_stability():
     fig, ax = plt.subplots(figsize=(6.5, 2.7))
     sns.heatmap(
         scores.loc[["MI", "RFE", "L1"]], ax=ax, annot=True, fmt=".4f", linewidths=2,
-        cmap="crest", vmin=0, vmax=1, cbar=False, annot_kws={"size": 11},
+        cmap="Blues", vmin=0, vmax=1, cbar=False, annot_kws={"size": 11},
     )
+    for value in ax.texts:
+        value.set_color("white" if float(value.get_text()) > 0.6 else "black")
     ax.set(xlabel="Selected columns", ylabel="", title="Mean Jaccard overlap across fold pairs")
     ax.tick_params(axis="y", labelrotation=0)
     save(fig, "05_feature_stability")
@@ -175,27 +194,27 @@ def plot_stacking_architecture():
 
     def box(x, y, text, color, width=4.4):
         ax.add_patch(FancyBboxPatch(
-            (x - width / 2, y - 0.69), width, 1.38, boxstyle="round,pad=0.04,rounding_size=0.1",
-            fc="white", ec=color, lw=1.4,
+            (x - width / 2, y - 0.69), width, 1.38, boxstyle="square,pad=0.04",
+            fc="white", ec=color, lw=1.0,
         ))
-        ax.text(x, y, text, ha="center", va="center", color=color, fontsize=10)
+        ax.text(x, y, text, ha="center", va="center", color=INK, fontsize=10.5)
 
     def arrow(start, end, color):
         ax.annotate("", xy=end, xytext=start, arrowprops={"arrowstyle": "->", "color": color, "lw": 1.4})
 
     ax.text(5, 9.6, "Random forest     •     Gradient boosting     •     Logistic regression",
             ha="center", va="center", weight="bold", color=INK)
-    box(2.5, 8, "Split outer training rows\ninto five inner folds", TEAL)
-    box(2.5, 5.6, "Predict each inner fold using\nthe other four folds", TEAL)
-    box(2.5, 3.2, "Fit logistic regression on\nout-of-fold scores and labels", TEAL)
-    box(7.5, 8, "Refit the three base models on\nall outer training rows", BLUE)
-    box(7.5, 5.6, "Score the unseen outer\nvalidation rows", BLUE)
-    box(7.5, 3.2, "Apply the fitted logistic model\nto these three scores", BLUE)
-    for x, color in [(2.5, TEAL), (7.5, BLUE)]:
+    box(2.5, 8, "Split outer training rows\ninto five inner folds", NAVY)
+    box(2.5, 5.6, "Predict each inner fold using\nthe other four folds", NAVY)
+    box(2.5, 3.2, "Fit logistic regression on\nout-of-fold scores and labels", NAVY)
+    box(7.5, 8, "Refit the three base models on\nall outer training rows", SLATE)
+    box(7.5, 5.6, "Score the unseen outer\nvalidation rows", SLATE)
+    box(7.5, 3.2, "Apply the fitted logistic model\nto these three scores", SLATE)
+    for x, color in [(2.5, NAVY), (7.5, SLATE)]:
         for y in [8, 5.6]:
             arrow((x, y - 0.73), (x, y - 1.67), color)
-    arrow((4.74, 3.2), (5.26, 3.2), TEAL)
-    arrow((7.5, 2.47), (7.5, 1.53), BLUE)
+    arrow((4.74, 3.2), (5.26, 3.2), NAVY)
+    arrow((7.5, 2.47), (7.5, 1.53), SLATE)
     box(7.5, 0.8, "Outer validation predictions", INK)
     ax.text(2.5, 0.8, "Repeat for all five outer folds.", color=INK, ha="center", va="center")
     save(fig, "08_stacking_architecture")
@@ -210,7 +229,7 @@ def plot_ensembles():
         "stacking": "Basic stack",
         "stacking_balanced": "Balanced stack",
         "stacking_nn_balanced": "Balanced stack + MLP",
-        "stacking_fs42": "Balanced stack, 42 columns",
+        "stacking_fs42": "Balanced stack with feature selection",
         "Soft Voting": "Soft voting",
         "Weighted Voting": "Weighted voting",
     }
@@ -225,8 +244,8 @@ def plot_online_streams():
     fig, axes = plt.subplots(1, 2, figsize=(8, 4), sharex=True, sharey=True)
     for ax, baseline in zip(axes, ["Static", "Full Retraining"]):
         gain = streams["Online"] - streams[baseline]
-        bars = ax.barh(streams.index, gain, color=np.where(gain >= 0, TEAL, ORANGE), height=0.65)
-        ax.bar_label(bars, labels=[f"{v:+.3f}" if v else "Tie" for v in gain], padding=3, fontsize=8)
+        bars = ax.barh(streams.index, gain, color=np.where(gain >= 0, NAVY, GRAY), height=0.65)
+        ax.bar_label(bars, labels=[f"{v:+.3f}" if v else "Tie" for v in gain], padding=3, fontsize=9.5)
         ax.axvline(0, color=INK, lw=1)
         ax.set(title=f"Online minus {baseline.lower()}", xlabel="Change in mean batch F1")
         ax.margins(x=0.27)
@@ -245,7 +264,7 @@ def plot_online_efficiency():
     totals = batches.groupby(["Seed", "Model"])["Visits"].sum()
     workload = totals.groupby("Model").mean().loc[models]
     fig, (left, right) = plt.subplots(1, 2, sharey=True, figsize=(8, 2.7))
-    colors = [INK, TEAL, BLUE]
+    colors = [INK, NAVY, GRAY]
     bars = left.barh(models, scores, color=colors, height=0.6)
     left.bar_label(bars, fmt="%.4f", padding=3)
     left.set(title="Mean F1 across streams", xlim=(0, 0.5))
@@ -265,37 +284,33 @@ def plot_final_results():
     tuned = results[results["Policy"] == "Tuned"].set_index("Model")
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 5.2), width_ratios=[1.15, 1])
     y = np.arange(len(tuned))
-    left.barh(y - 0.19, default.loc[tuned.index, "F1"], 0.35, color=BLUE, label="Default (0.50)")
-    left.barh(y + 0.19, tuned["F1"], 0.35, color=TEAL, label="Development cutoff")
+    left.barh(y - 0.19, default.loc[tuned.index, "F1"], 0.35, color=LIGHT, edgecolor=SLATE, hatch="///", lw=0.4, label="Default (0.50)")
+    left.barh(y + 0.19, tuned["F1"], 0.35, color=NAVY, label="Development cutoff")
     left.set(yticks=y, yticklabels=tuned.index, xlabel="Held-out F1", xlim=(0, 0.70))
+    left.tick_params(axis="y", labelsize=11.5)
     left.invert_yaxis()
-    left.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, fontsize=8)
+    left.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, fontsize=10,
+                handlelength=1.4, columnspacing=1.0, borderaxespad=0.2)
 
     policies = pd.concat([
         default.loc[["Balanced Stacking"]],
         tuned.loc[["RF + MI-42", "RF + RFE-14", "Soft Voting"]],
     ])
     labels = [f"{name}\n({row.Threshold:.2f})" for name, row in policies.iterrows()]
-    tp = right.barh(labels, policies["TP"], color=TEAL, label="Correct", height=0.48)
-    fp = right.barh(labels, policies["FP"], left=policies["TP"], color=ORANGE, label="False", height=0.48)
-    for bars in [tp, fp]:
-        right.bar_label(bars, label_type="center", color="white", weight="bold")
+    tp = right.barh(labels, policies["TP"], color=NAVY, label="Correct", height=0.48)
+    fp = right.barh(labels, policies["FP"], left=policies["TP"], color=LIGHT, edgecolor=SLATE, linewidth=0.4, label="False", height=0.48)
+    right.tick_params(axis="y", labelsize=11)
+    right.bar_label(tp, label_type="center", color="white", weight="bold")
+    right.bar_label(fp, label_type="center", color=INK, weight="bold")
     right.set_xlabel("Warnings on held-out students")
     right.invert_yaxis()
-    right.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, fontsize=8)
+    right.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, fontsize=10)
     save(fig, "12_final_results")
 
 
 def main():
     plt.switch_backend("Agg")
-    sns.set_theme(style="whitegrid", rc={
-        "figure.constrained_layout.use": True, "font.size": 10, "axes.titlesize": 11,
-        "axes.titleweight": "bold", "axes.titlecolor": INK, "axes.labelsize": 10,
-        "xtick.labelsize": 9, "ytick.labelsize": 9, "legend.fontsize": 9,
-        "axes.spines.top": False, "axes.spines.right": False, "axes.grid.axis": "x",
-        "axes.linewidth": 0.7, "grid.color": "#DFE6EA", "legend.frameon": False,
-        "pdf.fonttype": 42, "axes.axisbelow": True,
-    })
+    sns.set_theme(style="whitegrid", font="DejaVu Serif", rc=PLOT_STYLE)
     X_dev, _, y_dev, _ = split_data(*load_full_dataset())
     plot_data_distribution(y_dev)
     plot_feature_correlations(X_dev, y_dev)

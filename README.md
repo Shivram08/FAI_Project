@@ -13,8 +13,9 @@ Please read the Phase 1 project guides before coding:
 ### Reproduce the experiments
 
 Run these PowerShell commands from the project root. The verified environment
-used 64-bit Windows, CPython 3.12.5 and uv 0.12.9. `requirements.txt` pins all
-33 packages from the run that generated the results and figures.
+used 64-bit Windows, CPython 3.12.5 and uv 0.12.9. `requirements.txt` pins
+the packages used by the experiments, figures and tests. SciPy is pinned
+explicitly because scikit-learn uses it for numerical computations.
 
 | Component | Tested version |
 | --- | --- |
@@ -27,14 +28,16 @@ used 64-bit Windows, CPython 3.12.5 and uv 0.12.9. `requirements.txt` pins all
 | seaborn | 0.13.2 |
 | pytest | 9.2.0 |
 
-Install the PyTorch wheel from its CUDA 12.8 index first. The second install
-supplies its dependencies from the pinned list. The experiments run on CPU.
+Install the PyTorch wheel from its CUDA 12.8 index first. The experiments run
+on CPU. For the verified Windows setup, the second command uses
+`constraints-windows.txt` to match the tested versions of indirect dependencies
+only when the installer needs them.
 
 ```powershell
 uv venv --python 3.12.5 .venv
 $python = ".\.venv\Scripts\python.exe"
 uv pip install --python $python --no-deps "torch==2.10.0+cu128" --index https://download.pytorch.org/whl/cu128
-uv pip install --python $python -r requirements.txt
+uv pip install --python $python -r requirements.txt -c constraints-windows.txt
 uv pip check --python $python
 & $python -m pytest tests -q
 ```
@@ -93,6 +96,25 @@ all 12 figures without training any models.
 
 Each figure is saved under `results/figures/` as a vector PDF for LaTeX and
 a 300 DPI PNG for preview. All generated outputs stay local.
+
+### Compare two runs
+
+Keep the first run's `results` directory in a separate location. After a
+second run, compare both sets of metrics and figures using the same plotting
+code and environment. For example, if the first copy is in `../reference`,
+run the following command from the second project root.
+
+```powershell
+& $python -m phase2.verify_reproduction ../reference/results results
+```
+
+The script checks 35 CSVs, excluding timings and allowing absolute numerical
+differences up to `1e-12`. It checks the 26 cutoffs and 2,054 individual
+decisions exactly and compares all 12 PNGs using decoded pixel values. The
+second run's `results/verification/` directory receives `tables.csv`,
+`policies.csv` and `pixels.csv`.
+
+### Figure guide
 
 | Figures | Data and interpretation |
 | --- | --- |
