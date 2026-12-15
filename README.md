@@ -12,14 +12,28 @@ Please read the Phase 1 project guides before coding:
 
 ### Reproduce the experiments
 
-Run the commands from the project root. The tested setup uses Windows, CPython
-3.12.5 and uv. Install the pinned PyTorch build from its CUDA 12.8 index first.
-The experiments run on CPU.
+Run these PowerShell commands from the project root. The verified environment
+used 64-bit Windows, CPython 3.12.5 and uv 0.12.9. `requirements.txt` pins all
+33 packages from the run that generated the results and figures.
+
+| Component | Tested version |
+| --- | --- |
+| NumPy | 2.5.5 |
+| pandas | 3.1.2 |
+| SciPy | 1.18.1 |
+| scikit-learn | 1.8.0 |
+| PyTorch | 2.10.0+cu128 |
+| Matplotlib | 3.11.2 |
+| seaborn | 0.13.2 |
+| pytest | 9.2.0 |
+
+Install the PyTorch wheel from its CUDA 12.8 index first. The second install
+supplies its dependencies from the pinned list. The experiments run on CPU.
 
 ```powershell
 uv venv --python 3.12.5 .venv
 $python = ".\.venv\Scripts\python.exe"
-uv pip install --python $python "torch==2.10.0+cu128" --index https://download.pytorch.org/whl/cu128
+uv pip install --python $python --no-deps "torch==2.10.0+cu128" --index https://download.pytorch.org/whl/cu128
 uv pip install --python $python -r requirements.txt
 uv pip check --python $python
 & $python -m pytest tests -q
@@ -41,6 +55,32 @@ foreach ($module in "baselines","feature_selection","neural_network","stacking",
 
 This writes 35 CSVs to `results/metrics/`. Running the experiments again replaces
 those files. Training and prediction times vary by machine.
+
+### Verify the results
+
+Before scoring the 79 held-out students, `phase2.final_evaluation` checks all
+12 models against the original development cutoffs and out-of-fold F1 scores.
+The search uses the first maximum on a grid from 0.05 to 0.95 in steps of 0.01.
+The cutoff must match within `1e-12` and F1 within `0.00015` of the original
+four-decimal score. A mismatch stops evaluation and names the model.
+
+After the experiments finish, run the following check from the project root.
+It reads the generated CSVs without refitting any models.
+
+```powershell
+& $python -m phase2.check_counts
+```
+
+This prints the paired fold differences, model overlaps and stream comparisons.
+It also reconstructs the confusion counts for all 26 decision rules from the
+individual test predictions. For example, the forest with 42 mutual information
+features at 0.15 should flag 20 failures and 18 passing students. To check a
+different run, pass its metrics directory as the final argument.
+
+In the Windows rerun, `final_thresholds.csv` and `final_test_results.csv`
+matched the saved files exactly. Individual probabilities in
+`final_test_predictions.csv` differed by at most `2.23e-16` from floating-point
+rounding. All 2,054 decisions across 79 students and 26 policies matched.
 
 ### Report figures
 

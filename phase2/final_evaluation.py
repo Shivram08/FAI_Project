@@ -1,5 +1,7 @@
 """Evaluate the frozen Phase 2 shortlist on the untouched test partition."""
 
+from math import isclose
+
 import numpy as np
 import pandas as pd
 from sklearn.metrics import confusion_matrix
@@ -30,24 +32,24 @@ def model_specs():
             hidden_layers=(32, 16), epochs=20, class_weight=True, dropout=0.2, weight_decay=0.001
         )
 
-    # Model name, factory, selector factory, previously reported tuned OOF F1.
+    # Model name, factory, selector factory, original OOF threshold and F1.
     return [
-        ("Logistic Regression", factories["Logistic Regression"], None, 0.5304),
-        ("Random Forest", rf, None, 0.5385),
-        ("Gradient Boosting", gb, None, 0.5228),
-        ("RF + RFE-14", rf, lambda: rfe_selector(14), 0.5075),
-        ("RF + MI-14", rf, lambda: mutual_information_selector(14), 0.5267),
-        ("RF + MI-42", rf, lambda: mutual_information_selector(42), 0.5405),
-        ("GB + RFE-42", gb, lambda: rfe_selector(42), 0.5220),
-        ("Regularized MLP", mlp, None, 0.5235),
-        ("Regularized MLP + RFE-42", mlp, lambda: rfe_selector(42), 0.5402),
+        ("Logistic Regression", factories["Logistic Regression"], None, 0.21, 0.5304),
+        ("Random Forest", rf, None, 0.19, 0.5385),
+        ("Gradient Boosting", gb, None, 0.12, 0.5228),
+        ("RF + RFE-14", rf, lambda: rfe_selector(14), 0.05, 0.5075),
+        ("RF + MI-14", rf, lambda: mutual_information_selector(14), 0.11, 0.5267),
+        ("RF + MI-42", rf, lambda: mutual_information_selector(42), 0.15, 0.5405),
+        ("GB + RFE-42", gb, lambda: rfe_selector(42), 0.17, 0.5220),
+        ("Regularized MLP", mlp, None, 0.40, 0.5235),
+        ("Regularized MLP + RFE-42", mlp, lambda: rfe_selector(42), 0.42, 0.5402),
     ]
 
 
 ENSEMBLES = [
-    ("Balanced Stacking", "stacking_balanced", 0.5231),
-    ("Balanced Stacking FS-42", "stacking_fs42", 0.5407),
-    ("Soft Voting", "Soft Voting", 0.5399),
+    ("Balanced Stacking", "stacking_balanced", 0.41, 0.5231),
+    ("Balanced Stacking FS-42", "stacking_fs42", 0.39, 0.5407),
+    ("Soft Voting", "Soft Voting", 0.13, 0.5399),
 ]
 
 
@@ -55,28 +57,33 @@ def freeze_thresholds(X_dev, y_dev, specs):
     """Reconstruct standalone OOF thresholds and reuse nested ensemble OOF."""
     rows = []
 
-    def record(name, probabilities, expected):
+    def record(name, probabilities, expected_threshold, expected_f1):
         threshold, score = optimize_threshold(y_dev, probabilities)
+        # Several cutoffs can tie on F1. Allow only floating-point noise in the grid.
+        if not isclose(threshold, expected_threshold, rel_tol=0, abs_tol=1e-12):
+            raise ValueError(
+                f"Development threshold mismatch for {name}: "
+                f"expected {expected_threshold:.2f}, observed {threshold:.2f}"
+            )
+        # The original development scores were rounded to four decimals.
+        if not isclose(score, expected_f1, rel_tol=0, abs_tol=0.00015):
+            raise ValueError(
+                f"Development F1 mismatch for {name}: "
+                f"expected {expected_f1:.4f}, observed {score:.4f}"
+            )
         rows.append(
             {
                 "Model": name,
                 "Tuned_Threshold": threshold,
                 "Development_OOF_F1": score,
-                "Previous_OOF_F1": expected,
+                "Previous_OOF_F1": expected_f1,
             }
         )
         print(f"{name}: threshold={threshold:.2f}, OOF F1={score:.4f}")
-        # Reported scores were rounded to four decimals. Stop before test scoring
-        # if development results cannot be reproduced to this tolerance.
-        if abs(score - expected) > 0.00015:
-            raise ValueError(
-                f"Development F1 mismatch for {name}: "
-                f"expected {expected:.4f}, observed {score:.4f}"
-            )
 
-    for name, factory, selector, expected in specs:
+    for name, factory, selector, expected_threshold, expected_f1 in specs:
         _, oof = cross_validate_model(factory, X_dev, y_dev, selector_factory=selector)
-        record(name, oof, expected)
+        record(name, oof, expected_threshold, expected_f1)
 
     ensemble_oof = pd.read_csv(RESULTS_DIR / "ensemble_oof_predictions.csv")
     if not np.array_equal(ensemble_oof["Student_Index"], X_dev.index):
@@ -84,8 +91,8 @@ def freeze_thresholds(X_dev, y_dev, specs):
     if not np.array_equal(ensemble_oof["at_risk"], np.asarray(y_dev)):
         raise ValueError("Ensemble OOF labels do not match the development split.")
 
-    for name, column, expected in ENSEMBLES:
-        record(name, ensemble_oof[column].to_numpy(), expected)
+    for name, column, expected_threshold, expected_f1 in ENSEMBLES:
+        record(name, ensemble_oof[column].to_numpy(), expected_threshold, expected_f1)
 
     thresholds = pd.DataFrame(rows)
     save_results(thresholds, "final_thresholds.csv")
@@ -104,7 +111,7 @@ def fit_predict_models(X_dev, y_dev, X_test, specs):
         "All Positive": np.ones(len(X_test)),
     }
 
-    for name, factory, selector_factory, _ in specs:
+    for name, factory, selector_factory, _, _ in specs:
         train_features, test_features = X_train, X_test_processed
         if selector_factory is not None:
             selector = selector_factory()
